@@ -214,207 +214,128 @@ function render(rd, opts, prevToc) {
 
   // ---------------- contents (clickable)
   spacer(6);
-  heading("Contents", 0, 0); entries.pop();            // 'Contents' is a plain heading style (hc), not a TOC entry
-  para("Click an entry to jump to that page. Every page has a 'Back to contents' link in its footer.", ST.small);
-  spacer(6);
+  heading("Contents", 0, 0); entries.pop();
   const tocLinks = [];
   {
     let y = S.y;
-    const rows = prevToc && prevToc.length ? prevToc : entries.slice(0, 0);
-    for (const [lvl, text, pg, ey] of rows) {
-      const h = lvl === 0 ? 33 : 20, off = lvl === 0 ? 27 : 15;
-      const fs = lvl === 0 ? 14 : 12;
-      const st = { fs, bold: lvl === 0, color: lvl === 0 ? NAVY : hex("#333333") };
-      doc.setFont(F, st.bold ? "bold" : "normal"); doc.setFontSize(fs); doc.setTextColor(...st.color);
-      const x = X0 + (lvl === 0 ? 8 : 30);
-      doc.text(sig(text), x, y + off);
-      doc.text(String(pg), X0 + XW, y + off, { align: "right" });
-      tocLinks.push({ x: X0, y, w: XW, h, page: pg, top: ey });
-      y += h;
+    for (const [lvl, text, pg, ey] of prevToc || []) {
+      doc.setFont(F, "normal"); doc.setFontSize(13); doc.setTextColor(...NAVY);
+      doc.text(sig(text), X0 + (lvl ? 30 : 8), y + 17);
+      doc.text(String(pg), X0 + XW - 8, y + 17, { align: "right" });
+      doc.setDrawColor(...GRID); doc.setLineWidth(0.4); doc.line(X0, y + 24, X0 + XW, y + 24);
+      tocLinks.push({ x: X0, y, w: XW, h: 24, page: pg, top: ey });
+      y += 24;
     }
     S.y = y; S.atTop = false; S.prevAfter = 0;
   }
   pageBreak();
 
-  // =========================================================================================== 1. Conclusion
-  const st = rd.stats, res = rd.result;
-  heading("1. Conclusion", 0, ST.body.ld * 2 + ST.body.sb);
-  if (truthy(st) && truthy(res)) {
-    const verdict = res.within ? "WITHIN" : "OUTSIDE";
-    let txt = `The tested party's ${PLIS[rd.pli]} for the test period is <b>${pct(res.pli, rd.pli)}</b> against an arm's length range of ` +
-      `<b>${pct(st.lo, rd.pli)} - ${pct(st.hi, rd.pli)}</b> (median ${pct(st.median, rd.pli)}, n = ${st.n}). ` +
-      `The result is <b>${verdict}</b> the range.`;
-    if (!res.within && MARGIN_PLIS.has(rd.pli)) {
-      txt += ` Indicative adjustment to the median: ${fnum(res.adjustment, 2)} (${rd.tested_unit}) = Rs ${fnum(res.adjustment * rd.unit_factor, 2)} crore.`;
-    }
-    para(txt, ST.body);
-    spacer(4);
-    tbl([["Statistic", "Value"], ["Number of comparables", st.n], ["Minimum", pct(st.min, rd.pli)],
-      ["Lower bound", pct(st.lo, rd.pli)], ["Median", pct(st.median, rd.pli)],
-      ["Mean", pct(st.mean, rd.pli)], ["Upper bound", pct(st.hi, rd.pli)], ["Maximum", pct(st.max, rd.pli)],
-      ["Tested party", pct(res.pli, rd.pli)]], colw(70, 40), { font: 8.5 });
-    para(st.note, ST.small);
-    if (truthy(rd.matrix)) {
-      spacer(6);
-      heading("Conclusion under other profit level indicators and arm's length ranges", 1, ST.small.ld + ST.small.sb + 60);
-      para("The headline conclusion above uses the PLI and range selected for the study.", ST.small);
-      const rows = [["PLI", "Tested party", "Arm's length range", "Lower", "Median", "Upper", "Result", "Adjustment (Rs cr)"]];
-      for (const m of rd.matrix) {
-        for (const rg of m.ranges) {
-          const adj = rg.adjustment;
-          rows.push([m.pli, pct(m.tested, m.pli), { p: rg.label }, pct(rg.lo, m.pli), pct(rg.median, m.pli), pct(rg.hi, m.pli),
-            rg.within === null || rg.within === undefined ? "n/a" : (rg.within ? "WITHIN" : "OUTSIDE"),
-            adj === null || adj === undefined || !MARGIN_PLIS.has(m.pli) ? "-" : fnum(adj * rd.unit_factor, 2)]);
-        }
-      }
-      tbl(rows, colw(22, 26, 80, 22, 22, 22, 24, 36), { font: 7.5, arf: 1 });
-    }
-  } else {
-    para("Insufficient data to compute a range (no accepted comparables or tested-party figures).", ST.body);
-  }
-
-  // =========================================================================================== 2. Search methodology
-  if (truthy(rd.stages)) {
-    const stg = rd.stages;
-    const quant = stg.filter((x) => x.key !== "qual");
-    const qst = stg.find((x) => x.key === "qual");
-    const start = stg[0].n_in;
-    heading("2. Search methodology - filters applied and companies selected", 0, ST.body.ld * 2 + ST.body.sb);
-    const passedQ = quant.length ? quant[quant.length - 1].n_acc : 0;
-    let txt = `The comparable search applied <b>${stg.length} criteria in sequence</b>: <b>${quant.length} quantitative filters</b> and ` +
-      `<b>${qst ? 1 : 0} qualitative review</b>. Starting from <b>${fnum(start, 0)}</b> companies in the CMIE database, ` +
-      `<b>${fnum(passedQ, 0)}</b> companies passed all quantitative filters`;
-    if (qst) txt += `. On the qualitative review of business profiles, <b>${qst.n_acc}</b> were accepted, <b>${qst.n_rej}</b> rejected and <b>${qst.n_pend}</b> were pending`;
-    txt += `. The final set used for the benchmarking therefore contains <b>${rd.comps.length}</b> comparable companies.`;
-    para(txt, ST.body);
-    if (truthy(rd.skipped)) para("Filters available but <b>not applied</b> in this study: " + rd.skipped.join(", ") + ".", ST.body);
-    spacer(4);
-    const rows = [["#", "Criteria", "Parameter", "Evaluated", "Accepted", "Rejected"]];
-    stg.forEach((x, i) => {
-      const rj = fnum(x.n_rej, 0) + (x.n_pend ? ` (+${x.n_pend} pending)` : "");
-      rows.push([i + 1, { p: x.title }, { p: x.param }, fnum(x.n_in, 0), fnum(x.n_acc, 0), rj]);
-    });
-    tbl(rows, colw(8, 100, 80, 22, 22, 30), { font: 7.5, arf: 3 });
-    spacer(8);
-    // funnel bars (ReportLab Drawing 262mm wide)
-    const bh = mm(6), gap = mm(2.4), H = stg.length * (bh + gap) + 4;
-    const dtop = place(H, 0, 0);
-    const top = Math.max(start, 1);
-    stg.forEach((x, i) => {
-      const ry = dtop + gap + i * (bh + gap);
-      const w = Math.max(mm(1.2), mm(150) * x.n_acc / top);
-      setF(9, false, hex("#333333"));
-      doc.text(`Criteria ${i + 1}`, X0, ry + bh - mm(1.6));
-      doc.setFillColor(...hex("#EEF3FA")); doc.rect(X0 + mm(26), ry, mm(150), bh, "F");
-      doc.setFillColor(...(x.key === "qual" ? YEL : BLUE)); doc.rect(X0 + mm(26), ry, w, bh, "F");
-      setF(9, false, BLACK);
-      doc.text(`${fnum(x.n_acc, 0)} accepted of ${fnum(x.n_in, 0)}`, X0 + mm(26) + mm(152), ry + bh - mm(1.6));
-    });
-    const rr = [["Criteria", "Most common rejection reasons (companies)"]];
-    stg.forEach((x, i) => {
-      const c = counter(x.rows.filter((r) => r.status === "Rejected" && r.reason).map((r) =>
-        r.reason.replace(/\d[\d,]*\.\d+/g, "#").replace(/\b\d+ of \d+\b/g, "N of M")));
-      if (c.size) rr.push([`Criteria ${i + 1}`, { p: mostCommon(c, 2).map(([k, v]) => `${k} (${fnum(v, 0)})`).join("; ").slice(0, 260) }]);
-    });
-    if (rr.length > 1) { spacer(6); tbl(rr, colw(26, 230), { font: 7.5, arf: 9 }); }
-    para("The complete company-by-company workings for every criterion are in the Excel workbook (sheets 'Search Criteria', " +
-      "'Control Sheet' and annexures A1 onwards).", ST.small);
-  }
-
-  // =========================================================================================== 3. Tested party
-  pageBreak();
-  heading("3. Tested party - approved Schedule III figures", 0, 60);
+  // =========================================================================================== report body
+  const st = rd.stats, res = rd.result, s = rd.settings;
+  const ok = truthy(st) && truthy(res) && res.pli !== null && res.pli !== undefined;
+  // Every PLI is a profitability measure: a result above the range is favourable, only a shortfall is adverse.
+  const atALP = (t, lo) => t >= lo - 1e-12;
+  const position = !ok ? "" : !atALP(res.pli, st.lo) ? "below" : res.pli > st.hi + 1e-12 ? "above" : "within";
+  const verdict = !ok ? "Not determinable" : position === "below" ? "Not at arm's length" : "At arm's length";
+  const shortfall = position === "below" && MARGIN_PLIS.has(rd.pli) && res.adjustment
+    ? ` The indicative adjustment to the median is ${fnum(res.adjustment, 2)} (${rd.tested_unit}), i.e. Rs ${fnum(res.adjustment * rd.unit_factor, 2)} crore.` : "";
+  const finding = !ok ? "An arm's length conclusion cannot be drawn as the comparable set or the tested party figures are incomplete."
+    : position === "below"
+      ? `The tested party's margin is below the lower bound of the arm's length range and is therefore <b>not at arm's length</b>.${shortfall}`
+      : `The tested party's margin ${position === "above" ? "exceeds the upper bound of" : "falls within"} the arm's length range. ` +
+        `The result is therefore considered to be <b>at arm's length</b> and no transfer pricing adjustment is indicated.`;
+  const section = (title, nextH = 70) => heading(title, 0, nextH);
+  const sorted = [...(rd.comps || [])].sort((a, b) => ((a.pli === null) - (b.pli === null)) || ((a.pli || 0) - (b.pli || 0)));
   const P = (rd.period_labels || []).slice(0, 2);
+  const rangeRows = () => [["Statistic", PLIS[rd.pli]], ["Number of comparables", st.n], ["Minimum", pct(st.min, rd.pli)],
+    ["Lower bound of arm's length range", pct(st.lo, rd.pli)], ["Median", pct(st.median, rd.pli)],
+    ["Upper bound of arm's length range", pct(st.hi, rd.pli)], ["Maximum", pct(st.max, rd.pli)]];
+
+  section("1. Executive summary", 190);
+  para(`This report documents the benchmarking analysis carried out for <b>${rd.tested_name}</b> for the financial year ending ` +
+    `${rd.test_period}, to assess whether its profitability is consistent with the arm's length principle.`, ST.body);
+  spacer(6);
+  tbl([["Particulars", "Result"], ["Tested party", rd.tested_name], ["Profit level indicator", PLIS[rd.pli]],
+    ["Comparable companies", rd.comps.length],
+    ["Arm's length range", ok ? `${pct(st.lo, rd.pli)} to ${pct(st.hi, rd.pli)}` : "n/a"],
+    ["Median", ok ? pct(st.median, rd.pli) : "n/a"], ["Tested party margin", ok ? pct(res.pli, rd.pli) : "n/a"],
+    ["Conclusion", verdict]], colw(75, 150), { font: 8.5, arf: 9 });
+  para(finding, ST.body);
+
+  section("2. Scope and approach");
+  para(`<b>Method.</b> Profitability is tested on a net margin basis under the Transactional Net Margin Method (TNMM), using ${PLIS[rd.pli]} as the profit level indicator.`, ST.body);
+  para(`<b>Data.</b> Standalone annual financial data of companies from the CMIE database, for ${s.years.join(", ")}. Comparable margins are computed on the aggregate of the years analysed.`, ST.body);
+  para(`<b>Range.</b> ${rangeLabel(rd.method, rd.custom)}.`, ST.body);
+
+  if (truthy(rd.stages)) {
+    section("3. Comparable search strategy");
+    para(`The search started with ${fnum(rd.stages[0].n_in, 0)} companies and applied the criteria below in sequence, ` +
+      `resulting in ${rd.comps.length} comparable companies.`, ST.body);
+    spacer(6);
+    tbl([["Step", "Criterion", "Parameter", "Screened", "Rejected", "Retained"],
+      ...rd.stages.map((x, i) => [i + 1, { p: x.title }, { p: x.param }, fnum(x.n_in, 0), fnum(x.n_rej, 0), fnum(x.n_acc, 0)])],
+      colw(14, 98, 76, 24, 24, 24), { font: 7.5, arf: 3 });
+  }
+
+  section("4. Arm's length analysis", 110);
+  if (sorted.length) {
+    para(`Comparable companies, arranged in ascending order of margin (amounts in Rs crore, aggregate of ${rd.years.join(", ")}).`, ST.body);
+    spacer(6);
+    tbl([["#", "Company", "Operating revenue", "Operating cost", "Operating profit", rd.pli],
+      ...sorted.map((c, i) => [i + 1, c.name.slice(0, 60), num(c.sums.orv), num(c.sums.oc), num(c.sums.orv - c.sums.oc), pct(c.pli, rd.pli)])],
+      colw(10, 110, 36, 36, 36, 30), { font: 7.5, arf: 2 });
+  }
+  if (truthy(st)) {
+    heading("Arm's length range", 1, 130);
+    tbl(rangeRows(), colw(90, 70), { font: 8 });
+    if (st.note) para(st.note, ST.small);
+  }
+
+  section("5. Tested party margin and conclusion", 130);
+  tbl([["Particulars", ...P.map((p) => `FY ${p}`)],
+    ...[["Operating revenue", "orv"], ["Operating cost", "oc"], ["Operating profit", "op"]].map(([lab, key]) =>
+      [`${lab} (${rd.tested_unit})`, ...P.map((p) => num((((rd.tested_pli || {})[p] || {}).m || {})[key]))]),
+    [PLIS[rd.pli], ...P.map((p) => pct(((rd.tested_pli || {})[p] || {}).pli, rd.pli))]],
+    [mm(130), ...P.map(() => mm(40))], { font: 8 });
+  spacer(6);
+  para(finding, ST.body);
+  if (truthy(rd.matrix)) {
+    heading("Corroborative analysis under other indicators", 1, 90);
+    const rows = [["PLI", "Range basis", "Tested party", "Lower", "Median", "Upper", "Conclusion"]];
+    for (const m of rd.matrix) for (const rg of m.ranges) {
+      const have = m.tested !== null && m.tested !== undefined && rg.lo !== null && rg.lo !== undefined;
+      rows.push([m.pli, { p: rg.label }, pct(m.tested, m.pli), pct(rg.lo, m.pli), pct(rg.median, m.pli), pct(rg.hi, m.pli),
+        !have ? "n/a" : atALP(m.tested, rg.lo) ? "At arm's length" : "Below range"]);
+    }
+    tbl(rows, colw(22, 90, 28, 24, 24, 24, 36), { font: 7.5, arf: 2 });
+  }
+  heading("Basis and limitations", 1, 60);
+  para("The analysis relies on the financial statements of the tested party, as reviewed and approved, and on database information " +
+    "for the comparable companies, which has not been independently audited. It should be read together with the related party transaction documentation.", ST.body);
+
+  pageBreak();
+  if (Object.keys(rd.tested_pl || {}).length || Object.keys(rd.tested_bs || {}).length) {
+  section("Annexure A - Tested party financial statements");
   for (const [stmt, data, title] of [["PL", rd.tested_pl, "Statement of Profit and Loss"], ["BS", rd.tested_bs, "Balance Sheet"]]) {
     const rows = [[`${title} (${rd.tested_unit})`, ...P.map((p) => `FY ${p}`)]];
     for (const k of ORDER[stmt]) if (data && data[k] !== undefined) rows.push([LABELS[stmt][k], ...P.map((p) => num((data[k] || {})[p]))]);
-    if (rows.length > 1) { tbl(rows, [mm(130), ...P.map(() => mm(38))], { font: 7.5 }); spacer(6); }
+    if (rows.length > 1) { tbl(rows, [mm(130), ...P.map(() => mm(40))], { font: 7.5 }); spacer(8); }
   }
-  const ops = [["Benchmarking field", ...P.map((p) => `FY ${p}`)]];
-  for (const [lab, key] of [["Operating revenue", "orv"], ["Operating cost", "oc"], ["Operating profit", "op"]]) {
-    ops.push([lab, ...P.map((p) => num((((rd.tested_pli || {})[p] || {}).m || {})[key]))]);
-  }
-  ops.push([PLIS[rd.pli], ...P.map((p) => pct(((rd.tested_pli || {})[p] || {}).pli, rd.pli))]);
-  tbl(ops, [mm(130), ...P.map(() => mm(38))], { font: 8 });
-
-  // =========================================================================================== 4. Comparables
-  pageBreak();
-  heading(`4. Accepted comparables (${rd.comps.length}) - Rs crore, aggregate of ${rd.years.join(", ")}`, 0, 60);
-  {
-    const rows = [["#", "Company", sig("Σ Op. revenue"), sig("Σ Op. cost"), sig("Σ Op. profit"), rd.pli]];
-    const sorted = [...rd.comps].sort((a, b) => ((a.pli === null) - (b.pli === null)) || ((a.pli || 0) - (b.pli || 0)));
-    sorted.forEach((c, i) => {
-      const s = c.sums;
-      rows.push([i + 1, c.name.slice(0, 60), num(s.orv), num(s.oc), num(s.orv - s.oc), pct(c.pli, rd.pli)]);
-    });
-    tbl(rows, colw(10, 110, 36, 36, 36, 30), { font: 7.5, arf: 2 });
   }
 
-  // =========================================================================================== 5. Company status
-  pageBreak();
-  heading("5. Company status summary", 0, 60);
-  const cnt = counter((rd.screen_log || []).map((e) => e.status));
-  const cg = (k) => cnt.get(k) || 0;
-  tbl([["Stage", "Companies"], ["Companies in database", (rd.screen_log || []).length],
-    ["Rejected - quantitative filters", cg("Rejected - Quantitative")], ["Rejected - qualitative review", cg("Rejected - Qualitative")],
-    ["Pending qualitative review", cg("Pending review")], ["Accepted", cg("Accepted")]], colw(90, 30), { font: 8.5 });
-  const reasons = new Map();
-  for (const e of rd.screen_log || []) {
-    if (e.status === "Rejected - Quantitative" && e.reason) {
-      const k = e.reason.split(";")[0].split(" (")[0].slice(0, 70);
-      reasons.set(k, (reasons.get(k) || 0) + 1);
-    }
-  }
-  if (reasons.size) {
-    heading("Most frequent first-listed quantitative rejection reasons", 1, 60);
-    tbl([["Reason", "Companies"], ...mostCommon(reasons, 12).map(([k, v]) => [k, v])], colw(150, 30), { font: 8 });
-  }
-  const qual = (rd.screen_log || []).filter((e) => (e.status === "Accepted" || e.status === "Rejected - Qualitative") && (e.profile || e.reason));
-  if (qual.length) {
-    heading("Qualitative review decisions", 1, 60);
-    const rows = [["Company", "Decision", "Business profile / remarks"]];
-    for (const e of qual.slice(0, 150)) {
-      const txt = (e.profile || "").slice(0, 400) + (e.reason ? "  [Remarks: " + e.reason + "]" : "");
-      rows.push([{ p: e.name }, e.status, { p: txt }]);
-    }
-    tbl(rows, colw(70, 38, 150), { font: 7.5, arf: 9 });
+  const profiles = (rd.screen_log || []).filter((e) => e.status === "Accepted" && e.profile);
+  if (profiles.length) {
+    section("Annexure B - Business profiles of comparable companies");
+    tbl([["Company", "Business profile"], ...profiles.map((e) => [{ p: e.name }, { p: e.profile.length > 400 ? e.profile.slice(0, 397) + "..." : e.profile }])],
+      colw(75, 185), { font: 7.5, arf: 9 });
   }
 
-  // =========================================================================================== 6. Method
-  heading("6. Method and assumptions", 0, ST.body.ld + ST.body.sb);
-  const s = rd.settings;
-  for (const t of [
-    `Comparable data: CMIE standardised annual financials (standalone), Rs crore; years analysed: ${s.years.join(", ")}.`,
-    "Operating revenue = income from non-financial operations; operating cost = CMIE total expenses less tax provision less financial-services expenses.",
-    "Tested party: operating revenue = revenue from operations; operating cost = total expenses less finance costs (Schedule III).",
-    `Filters: min avg. revenue Rs ${fg(s.min_turnover)} cr; RPT cap ${fg(s.max_rpt_pct)}%; operating loss in ${s.loss_years_n || "n/a"}+ years rejected; ` +
-      `financial income cap ${fg(s.max_fin_income_pct)}%; excluded name keywords: ${s.name_exclude || "-"}.`,
-    `Range: ${rangeLabel(rd.method, rd.custom)}.`,
-    "This is a draft analysis; it must be reviewed by a qualified professional before being relied upon.",
-  ]) para("• " + t, ST.body);
-
-  // =========================================================================================== 7. Sign-off
   if (rd.reviewer) {
-    const dtxt = rd.review_date ? fmtIsoDate(rd.review_date, true) : "";
-    heading("7. Review sign-off", 0, 60);
+    spacer(10);
+    heading("Review sign-off", 0, 50);
     const rows = [["Reviewed by", rd.reviewer]];
-    if (dtxt) rows.push(["Date of review", dtxt]);
-    const widths = colw(55, 120);
-    const total = widths[0] + widths[1];
-    const left = X0 + (XW - total) / 2;
-    const sy = S.y + gapFor(0);
-    doc.setLineHeightFactor(12 / 12.5);
-    autoTable({
-      body: rows.map((r) => r.map((c) => ({ content: c }))), startY: sy, tableWidth: total,
-      margin: { top: TOP, bottom: PH - BOT, left, right: PW - left - total }, theme: "plain",
-      styles: { font: F, fontSize: 12.5, cellPadding: { top: 7, bottom: 7, left: 6, right: 6 }, lineColor: GRID, lineWidth: 0.25, valign: "middle", textColor: BLACK },
-      columnStyles: { 0: { cellWidth: widths[0], fontStyle: "bold", fillColor: ZEBRA }, 1: { cellWidth: widths[1] } },
-    });
-    const fy = doc.lastAutoTable.finalY;
-    doc.setLineHeightFactor(1.2);
-    doc.setDrawColor(...NAVY); doc.setLineWidth(0.6);          // outer box 0.6pt NAVY
-    doc.rect(left, sy, total, fy - sy);
-    S.y = fy;
+    if (rd.review_date) rows.push(["Date of review", fmtIsoDate(rd.review_date, true)]);
+    tbl([["Particulars", "Details"], ...rows], colw(55, 120), { font: 9, arf: 9 });
   }
 
   // =========================================================================================== header / footer on every page
