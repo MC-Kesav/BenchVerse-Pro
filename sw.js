@@ -1,0 +1,11 @@
+const V = "bv-v2";
+const FILES = ["./", "index.html", "manifest.webmanifest", "css/style.css", "js/assets_loader.js", "js/app.js", "js/state.js", "js/config.js", "js/ui/page_dashboard.js", "js/ui/page_preview.js", "js/ui/widgets.js", "js/ui/page_review.js", "js/ui/page_export.js", "js/ui/page_process.js", "js/ui/theme.js", "js/ui/page_upload.js", "js/ui/page_admin.js", "js/ui/page_trail.js", "js/auth/auth.js", "js/auth/config.js", "js/core/util.js", "js/core/ocr.js", "js/core/export_trail.js", "js/core/model.js", "js/core/export_xlsx.js", "js/core/schedule3.js", "js/core/xl_style.js", "js/core/cmie.js", "js/core/export_pdf.js", "js/core/benchmark.js", "js/core/export_base.js", "js/core/preview.js", "assets/check.svg", "assets/favicon.png", "assets/emblem.png", "assets/icon.ico", "assets/logo.png", "assets/wordmark.png", "vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/pdf.min.mjs", "vendor/tesseract/tesseract-core-relaxedsimd-lstm.wasm.js", "vendor/tesseract/tesseract.min.js", "vendor/tesseract/tesseract-core-lstm.wasm.js", "vendor/tesseract/tesseract-core-simd-lstm.wasm.js", "vendor/tesseract/worker.min.js", "vendor/tesseract/lang/eng.traineddata.gz", "vendor/jspdf/jspdf.plugin.autotable.min.js", "vendor/jspdf/jspdf.umd.min.js", "vendor/utif/UTIF.js", "vendor/exceljs/exceljs.min.js", "vendor/fonts/EBGaramond_400Regular.ttf", "vendor/fonts/EBGaramond_700Bold.ttf"];
+self.addEventListener("install", (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("bv-") && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener("fetch", (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET" || u.origin !== location.origin) return;   // never cache Supabase
+  const net = () => fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(V).then((c) => c.put(e.request, copy)); } return r; });
+  const hit = () => caches.match(e.request, { ignoreSearch: true });
+  e.respondWith(/\/(vendor|assets)\//.test(u.pathname) ? hit().then((r) => r || net()) : net().catch(hit));
+});
