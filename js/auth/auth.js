@@ -47,25 +47,74 @@ async function unlock(email, pw) {
 }
 export function signOut() { if (session) call("/auth/v1/logout?scope=local", { method: "POST", token: session.access }).catch(() => {}); sessionStorage.removeItem(SS); location.reload(); }
 
+/** Handles Supabase email recovery links and securely sets a new password. */
+async function handleRecovery() {
+  const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+  if (params.get("type") !== "recovery" || !params.get("access_token")) return null;
+  const access = params.get("access_token"), refresh = params.get("refresh_token") || "";
+  const expires = Number(params.get("expires_in") || 3600);
+  history.replaceState(null, "", location.pathname + location.search);
+  let user;
+  try { user = await call("/auth/v1/user", { token: access }); }
+  catch {
+    document.body.append(h("div.auth", h("div.authCard", h("div.h2", "Recovery link expired"), h("div.muted", "Request a new password recovery email from the sign-in screen."))));
+    return new Promise(() => {});
+  }
+  session = { access, refresh, exp: Date.now() + expires * 1000, uid: user.id };
+  sessionStorage.setItem(SS, JSON.stringify(session));
+  return new Promise((resolve) => {
+    const pw = h("input", { type: "password", placeholder: "New password (at least 8 characters)", required: true, minLength: 8, autocomplete: "new-password" });
+    const confirm = h("input", { type: "password", placeholder: "Confirm new password", required: true, minLength: 8, autocomplete: "new-password" });
+    const msg = h("div.muted", { role: "status" });
+    const go = h("button.btn.primary.tall", { type: "submit" }, "Update password");
+    const form = h("form.authCard", h("img", { src: "assets/logo.png", alt: "BenchVerse Pro" }), h("div.h2", "Reset your password"), h("div.muted", "Choose a new password for your BenchVerse Pro account."), pw, confirm, go, msg);
+    const box = h("div.auth", form); document.body.append(box);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (pw.value !== confirm.value) { msg.textContent = "The passwords do not match."; return; }
+      go.disabled = true; msg.textContent = "Updating password…";
+      try {
+        await call("/auth/v1/user", { method: "PUT", body: { password: pw.value }, token: access });
+        const p = await profile();
+        if (p?.status !== "active") {
+          sessionStorage.removeItem(SS); session = null;
+          msg.textContent = p?.status === "pending" ? "Password updated. Your account is awaiting administrator approval." : "Password updated, but your account is disabled. Contact your administrator.";
+          go.disabled = true;
+          return;
+        }
+        await saveVault(p.email, pw.value, p);
+        await logEvent("password_reset");
+        box.remove(); resolve({ profile: p, offline: false });
+      } catch (err) { msg.textContent = err.message || "Unable to update password. Request a new recovery link."; }
+      finally { go.disabled = false; }
+    };
+  });
+}
+
 /** resolves with {profile, offline} once the user is allowed in */
 export async function requireAuth() {
   if (!URL_ || !KEY) { document.body.append(h("div.auth", h("div.authCard", h("div.h2", "Setup needed"), h("div.muted", "Add your Supabase URL and publishable key in js/auth/config.js. See SETUP.md.")))); return new Promise(() => {}); }
+  const recovered = await handleRecovery(); if (recovered) return recovered;
   try { session = JSON.parse(sessionStorage.getItem(SS)); if (session) { const p = await profile(); if (p?.status === "active") return { profile: p, offline: false }; session = null; } } catch { session = null; }
   return new Promise((done) => {
-    let signup = false;
+    let signup = false, recovering = false;
     const name = h("input", { type: "text", placeholder: "Full name", autocomplete: "name" }), email = h("input", { type: "email", placeholder: "Email", required: true, autocomplete: "username" });
     const pw = h("input", { type: "password", placeholder: "Password", required: true, minLength: 8, autocomplete: "current-password" });
-    const msg = h("div.muted", { role: "status" }), go = h("button.btn.primary.tall", { type: "submit" }, "Sign in"), sw = h("button.btn.tall", { type: "button" }, "Create an account");
+    const msg = h("div.muted", { role: "status" }), go = h("button.btn.primary.tall", { type: "submit" }, "Sign in"), sw = h("button.btn.tall", { type: "button" }, "Create an account"), forgot = h("button.btn.tall", { type: "button" }, "Forgot password?");
     name.style.display = "none";
-    sw.onclick = () => { signup = !signup; name.style.display = signup ? "" : "none"; go.textContent = signup ? "Create account" : "Sign in"; sw.textContent = signup ? "Back to sign in" : "Create an account"; msg.textContent = ""; };
-    const form = h("form.authCard", h("img", { src: "assets/logo.png", alt: "BenchVerse" }), name, email, pw, go, sw, msg);
+    sw.onclick = () => { signup = !signup; recovering = false; name.style.display = signup ? "" : "none"; pw.style.display = ""; forgot.style.display = ""; go.textContent = signup ? "Create account" : "Sign in"; sw.textContent = signup ? "Back to sign in" : "Create an account"; msg.textContent = ""; };
+    forgot.onclick = () => { recovering = !recovering; signup = false; name.style.display = "none"; pw.style.display = recovering ? "none" : ""; sw.style.display = recovering ? "none" : ""; go.textContent = recovering ? "Send recovery email" : "Sign in"; forgot.textContent = recovering ? "Back to sign in" : "Forgot password?"; msg.textContent = ""; };
+    const form = h("form.authCard", h("img", { src: "assets/logo.png", alt: "BenchVerse Pro" }), name, email, pw, go, sw, forgot, msg);
     const box = h("div.auth", form); document.body.append(box);
     const enter = (p, offline) => { box.remove(); done({ profile: p, offline }); };
     form.onsubmit = async (e) => {
       e.preventDefault(); go.disabled = true; msg.textContent = "Checking…";
       const mail = email.value.trim().toLowerCase(), body = { email: mail, password: pw.value };
       try {
-        if (signup) {
+        if (recovering) {
+          await call("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { method: "POST", body: { email: mail } });
+          msg.textContent = "If an account exists for this email, a password recovery link has been sent. Check your inbox and spam folder.";
+        } else if (signup) {
           await call("/auth/v1/signup?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { method: "POST", body: { ...body, data: { full_name: name.value.trim() } } });
           msg.textContent = "Account created. Confirm your email if asked, then wait for admin approval.";
         } else {
